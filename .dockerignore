@@ -1,0 +1,12 @@
+.venv
+node_modules
+.env*
+*.sqlite*
+__pycache__
+.git
+deploy
+results
+*.dump
+*.key
+*.pem
+*.env

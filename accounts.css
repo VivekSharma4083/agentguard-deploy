@@ -1,0 +1,57 @@
+.entry{display:grid;grid-template-columns:54% 46%;min-height:100svh;background:#090a0b;isolation:isolate}
+.entry-art{position:relative;overflow:hidden;isolation:isolate;background:radial-gradient(ellipse at 50% 38%,#28313e55,transparent 64%),radial-gradient(#ffffff19 .75px,transparent .9px) center/22px 22px,#030405;border-right:1px solid #ffffff20}
+.entry-art .stage{inset:3% 0 20%;mask-image:linear-gradient(transparent,black 14% 83%,transparent)}
+.entry-art .round{position:absolute;right:6%;top:5%;width:38px;height:38px}
+.entry-brand{position:absolute;top:5%;left:7%;font-size:24px;letter-spacing:-.05em;display:flex;align-items:center;gap:15px}
+.entry-brand .logo{width:49px}
+.entry-copy{position:absolute;bottom:7%;left:7%;font-size:clamp(56px,6.7vw,136px);line-height:.92;letter-spacing:-.066em;pointer-events:none}
+.entry-copy em{font:italic 1.11em/.9 Instrument,serif;color:var(--mint);letter-spacing:-.04em}
+.entry-copy .micro,.member-form>.micro{color:var(--mint);display:flex;align-items:center;gap:10px;margin-bottom:20px;letter-spacing:.1em}
+.entry-pane{display:grid;align-items:center;padding:56px 9%}
+.member-form{width:min(100%,405px);margin:auto;display:flex;flex-direction:column;gap:19px;min-width:0}
+.member-form>.micro{margin:0}
+.member-form h1,.member-form h2{font:500 clamp(36px,3.6vw,62px)/1.04 InterTight,sans-serif;letter-spacing:-.054em}
+.member-form h2{font-size:33px}
+.member-form h1{position:static;width:auto;height:auto;pointer-events:auto}
+.member-form p,.member-form small,.entry-switch{color:#b8bbbf;line-height:1.55}
+.member-form small{text-align:center;color:#aaa}
+.member-form p[role=alert]{color:#ffbe97}
+.member-form label{font-size:14px;font-weight:500;display:grid;gap:9px}
+.member-form input{border-radius:10px;background:#131518;border:1px solid #35383e;width:100%;padding:15px 16px;font-size:16px;min-width:0}
+.member-form input:focus{border-color:var(--mint);outline:3px solid #adfbcf15}
+.password-box{position:relative}
+.password-box input{padding-right:54px}
+.password-box button{position:absolute;right:0;top:0;height:100%;width:50px;color:#bdbfc7}
+.member-form .entry-go{padding:16px 20px;justify-content:space-between;border-radius:10px;color:#0a1912;background:var(--mint);font-weight:600;font-size:16px}
+.entry-go:hover{background:white}
+.entry-switch{text-align:center}
+.entry-switch button,.acct-line button,.member-form>button:not(.entry-go){color:var(--mint)}
+.account-trigger{padding:6px;gap:7px;font-size:14px}
+.account-trigger span{max-width:7em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.account-modal{background:#101114;color:#fff;padding:28px;width:min(455px,94vw);border:1px solid #ffffff26;border-radius:18px}
+.account-modal::backdrop{background:#000b;backdrop-filter:blur(9px)}
+.acct-line{display:flex;align-items:center;gap:15px;justify-content:space-between}
+.space-list{max-height:26svh;overflow:auto;display:grid;gap:6px}
+.space-list button{justify-content:flex-start;text-align:left;border-radius:9px;background:#ffffff08;padding:12px 14px;overflow-wrap:anywhere}
+.space-list button:disabled{background:#adfbcf18;opacity:1;color:var(--mint)}
+[data-accounts] .nav-end .round{display:none}
+@media(max-width:1200px){.account-trigger span{display:none}.account-trigger{width:35px;height:35px}}
+@media(max-width:770px){
+ .entry{display:flex;flex-direction:column}
+ .entry-art{height:clamp(128px,21svh,220px);border:0;border-bottom:1px solid var(--line)}
+ .entry-art .stage{inset:-12% -5% -16% 44%}
+ .entry-brand{left:6%;font-size:21px;top:38%;gap:10px}
+ .entry-brand .logo{width:40px}
+ .entry-art .round{top:auto;right:3%;bottom:10%;width:30px;height:30px}
+ .entry-copy{display:none}
+ .entry-pane{padding:34px 7%;flex:1}
+ .member-form{gap:16px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .entry-pane .member-form,.account-modal[open]{animation:arrive .4s ease-out both}
+ @keyframes arrive{from{opacity:0;transform:translateY(9px)}}
+}
+
+.trial-box{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;padding:18px 22px;border-radius:15px;border:1px solid #adfbcf42;background:linear-gradient(120deg,#adfbcf10,transparent);margin:0 0 18px}
+.trial-box strong{font-weight:550;color:var(--mint);font-size:17px}
+.trial-box p{color:#c0c1c4;margin-top:4px;font-size:14px}

@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+history.sqlite*
+node_modules/
+.env
+*.log
+*.env
+*.dump
+*.key
+*.pem
+*.crt
+*.sqlite
+*.sqlite-*
