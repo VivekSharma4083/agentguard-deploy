@@ -63,6 +63,7 @@ DB_TIME = Histogram("guard_db_transaction_seconds","Database work including comm
 
 @asynccontextmanager
 async def lifespan(application):
+    backup_stop = None
     try:
         if DSN:
             # Keep dashboard reads available when durable commits queue on disk.
@@ -81,8 +82,13 @@ async def lifespan(application):
                     enabled=db.execute("SELECT to_regclass('public.guard_users') IS NOT NULL").fetchone()[0]
                     if enabled != bool(ORIGIN):
                         raise RuntimeError("Account mode and operator mode require separate databases")
+        if ORIGIN and os.getenv("ARCHIVE_RECIPIENT"):
+            import cloud_backup
+            backup_stop = cloud_backup.start(DSN, CACHE)
         yield
     finally:
+        if backup_stop:
+            backup_stop.set()
         for pool in POOLS.values():
             pool.close()
         POOLS.clear()
