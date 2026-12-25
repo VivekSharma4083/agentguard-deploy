@@ -28,6 +28,17 @@ export class AgentGuard {
     return r.json()
   }
   heartbeat(){return this.#send({kind:'heartbeat'})}
+  // Only the read can be retried. Reconcile an uncertain write before resuming.
+  async writeVerified(operationId,write,readBack,{expected,retryReads=false,timeout=120}={}){
+    if(typeof operationId!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(operationId)||
+       typeof write!=='function'||typeof readBack!=='function'||typeof retryReads!=='boolean'||
+       !Number.isInteger(timeout)||timeout<1||timeout>3600||!record(expected)||!Object.keys(expected).length)
+      throw Error('Provide a stable operation ID, write, read and nonempty trusted string record')
+    const target={...expected}
+    await this.step('Write once',()=>write(),{stepId:operationId+'-write',timeout})
+    return this.step('Verify saved record',()=>readBack(),{
+      expected:target,stepId:operationId+'-read',retrySafe:retryReads,timeout})
+  }
   async step(label,operation,{expected,validate,retrySafe=false,stepId=randomUUID(),timeout=120}={}){
     if(expected!==undefined&&(validate||!record(expected)))throw Error('Use a flat string record or a validator')
     const check=expected!==undefined?'exact':validate?'validator':'execution'

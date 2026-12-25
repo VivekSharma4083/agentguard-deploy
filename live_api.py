@@ -13,6 +13,7 @@ from fastapi import HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from workflow import check_records, tracer
+from reliability import replay_attempts
 
 ROOT = Path(__file__).resolve().parent
 SCHEMA = (ROOT / "live_schema.sql").read_text(encoding="utf-8-sig")
@@ -68,6 +69,14 @@ class Finish(Step):
 Event = Annotated[Heartbeat | Start | Finish, Field(discriminator="kind")]
 AGENTS = "id,name,state,retries,created,seen,passed,failed,recovered,blocked"
 EVENTS = "id,agent,run_key,step_key,label,attempt,phase,safe,check_type,event_time,deadline,elapsed,reason,fields"
+REVIEW = "run_key,step_key,label,attempt,phase,safe,check_type,event_time,reason"
+
+
+def event_dict(row):
+    item=dict(zip(EVENTS.split(","),row))
+    item["fields"]=json.loads(item["fields"])
+    item["safe"]=bool(item["safe"])
+    return item
 
 
 def now_ms():
@@ -165,8 +174,43 @@ def install(app, connection, postgres, throttle, accounts=False):
                 sql(db,"UPDATE live_agents SET state=? WHERE id=?",state,agent)
         return {"id":agent}
 
+    def owned(db,request,agent):
+        suffix,params=(" AND workspace=?",(request.state.workspace,)) if accounts else ("",())
+        if not sql(db,"SELECT 1 FROM live_agents WHERE id=?"+suffix,agent,*params).fetchone():
+            raise HTTPException(404,"Unknown agent")
+
+    @app.get("/live/agents/{agent}/analysis")
+    def analysis(request:Request,agent:Key):
+        with session(read=True) as db:
+            owned(db,request,agent)
+            rows=sql(db,"SELECT "+REVIEW+" FROM live_events WHERE agent=? ORDER BY id DESC LIMIT 600",
+                     agent).fetchall()
+        return replay_attempts([dict(zip(REVIEW.split(","),row)) for row in rows])
+
+    @app.get("/live/agents/{agent}/runs/{run}")
+    def review(request:Request,agent:Key,run:Key,after:int=Query(0,ge=0,le=2**63-1)):
+        with session(read=True) as db:
+            owned(db,request,agent)
+            base=" FROM live_events WHERE agent=? AND run_key=?"
+            # Freeze each page at a committed high-water mark so that a new
+            # failure cannot become visible before the corresponding attempt.
+            head=sql(db,"SELECT id"+base+" ORDER BY id DESC LIMIT 1",agent,run).fetchone()
+            if not head:
+                raise HTTPException(404,"Unknown run")
+            base="SELECT "+EVENTS+base+" AND id<=?"
+            first=sql(db,base+" AND reason<>'' ORDER BY id LIMIT 1",agent,run,head[0]).fetchone()
+            rows=sql(db,base+" AND id>? ORDER BY id LIMIT 51",agent,run,head[0],after).fetchall()
+        return dict(run=run,first_failure=event_dict(first) if first else None,
+                    events=list(map(event_dict,rows[:50])),more=len(rows)>50,newest=head[0])
+
     @app.get("/live")
-    def snapshot(request:Request, agent:Key|None=None,run:Key|None=None,limit:int=Query(80,ge=1,le=200)):
+    def snapshot(request:Request, agent:Key|None=None,run:Key|None=None,limit:int=Query(80,ge=1,le=200),
+                 after:int|None=Query(None,ge=0,le=2**63-1),
+                 before:int|None=Query(None,ge=1,le=2**63-1),roster:bool=False,
+                 revision:str|None=Query(None,pattern=r"^[0-9a-f]{64}$")):
+        if (after is not None or before is not None) and (not agent or roster
+                or (before is not None and after is not None)):
+            raise HTTPException(422,"Use one cursor for one agent")
         filters,values=[],[]
         scope,params="",()
         if accounts:
@@ -180,20 +224,26 @@ def install(app, connection, postgres, throttle, accounts=False):
         where=" WHERE "+" AND ".join(filters) if filters else ""
         with session(read=True) as db:
             agents=sql(db,"SELECT "+AGENTS+" FROM live_agents"+scope+" ORDER BY created DESC",*params).fetchall()
-            rows=sql(db,"SELECT "+EVENTS+" FROM live_events"+where+" ORDER BY id DESC LIMIT ?",*values,limit).fetchall()
+            # Inserts are serialized per agent, so a cursor never skips a
+            # concurrent insert that committed out of order for another agent.
+            suffix,cursor="",()
+            if after is not None:
+                suffix,cursor=" AND id>?",(after,)
+            elif before is not None:
+                suffix,cursor=" AND id<?",(before,)
+            rows=[] if roster else sql(db,"SELECT "+EVENTS+" FROM live_events"+where+suffix+
+                " ORDER BY id DESC LIMIT ?",*values,*cursor,limit+1).fetchall()
             # A vanished worker cannot send a failure callback. Identify any
             # step that has no matching completion, even outside the feed.
             condition=where+(" AND " if filters else " WHERE ")+"deadline < ?"
-            stalled=sql(db,"SELECT agent,run_key,label,deadline FROM live_waits"+condition+
+            stalled=[] if roster else sql(db,"SELECT agent,run_key,label,deadline FROM live_waits"+condition+
                         " ORDER BY deadline DESC LIMIT 40",*values,now_ms()).fetchall()
-        events=[]
-        for row in rows:
-            item=dict(zip(EVENTS.split(","),row))
-            item["fields"]=json.loads(item["fields"])
-            item["safe"]=bool(item["safe"])
-            events.append(item)
-        return dict(now=now_ms(),agents=[dict(zip(AGENTS.split(","),a)) for a in agents],
-                    events=events,stalled=[dict(zip(("agent","run_key","label","deadline"),r)) for r in stalled])
+        events=list(map(event_dict,rows[:limit]))
+        version=digest(json.dumps(agents,separators=(",",":")))
+        return dict(now=now_ms(),revision=version,
+                    agents=None if version==revision else [dict(zip(AGENTS.split(","),a)) for a in agents],
+                    events=events,more=len(rows)>limit,
+                    stalled=[dict(zip(("agent","run_key","label","deadline"),r)) for r in stalled])
 
     @app.post("/agent/events")
     def ingest(request:Request,event:Event):

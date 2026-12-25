@@ -13,6 +13,7 @@ import styles from './theme.css'
 import studio from './studio.css'
 import live from './live.css'
 import {Workspace} from './studio'
+import {Finder} from './review'
 
 // Keep the typography self-contained even when the dashboard is served offline.
 for(const [family,bytes,options] of [
@@ -144,6 +145,7 @@ function ToolScene({tab,open,select}){
  </section>
 }
 function App({profile}){
+ const [shortcut,jump]=useState(null)
  const [tab,go]=useState(0),[runs,history]=useState([]),[run,show]=useState(),[health,online]=useState(),[busy,wait]=useState(false),[error,fail]=useState('')
  const desk=useRef(null),workspace=useRef(null)
  const active=useRef(false)
@@ -195,6 +197,7 @@ function App({profile}){
     <div className="toolbar"><button className="home" aria-label="Back to AgentGuard" onClick={()=>open(-1)}><Logo/></button>
      <nav aria-label="AgentGuard workspace">{tabs.map((name,i)=><button key={name} aria-current={tab===i?'page':undefined} onClick={()=>navigate(i)}>{name}</button>)}</nav>
      <div className="nav-end">
+       <Finder jump={(i,action)=>{jump({i,action});open(i)}}/>
        <button className="live-link" aria-current={tab===5?'page':undefined} onClick={()=>open(5)}><i/> Live agents</button>
        {profile&&<Account profile={profile}/>}
        <button className="round" aria-label="Return to top" onClick={()=>open(-1)}><ArrowUp/></button>
@@ -203,7 +206,7 @@ function App({profile}){
     <ToolScene tab={tab===5?0:tab} open={open} select={explore}/>
     <div className="desk" ref={desk} tabIndex="-1">
 
-      <Workspace {...{tab,health,runs,run,busy,error,api,task,load,open,show}}
+      <Workspace {...{tab,health,runs,run,busy,error,api,task,load,open,show,shortcut}}
         save={result=>{show(result);history(list=>[result,...list].slice(0,20))}}/>
     </div>
    </main>

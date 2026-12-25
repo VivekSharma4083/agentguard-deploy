@@ -1,6 +1,7 @@
 """AgentGuard client. Python 3.10+, standard library only. One instance per sequential run."""
 import asyncio
 import http.client
+import inspect
 import json
 import os
 import re
@@ -65,6 +66,26 @@ class AgentGuard:
     def __exit__(self,*exc):
         self._stop.set()
         self._thread.join(timeout=1)
+
+    def write_verified(self, operation_id, write, read_back, *, expected,
+                       retry_reads=False, timeout=120):
+        """Run one write, then verify a separate, side-effect-free read.
+
+        Reuse the same run and operation ID to reject duplicate submissions.
+        A failure can mean the write already happened. Reconcile before resuming.
+        """
+        if not isinstance(operation_id,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", operation_id):
+            raise ValueError("Provide a stable operation ID of 1 to 64 letters, digits, _ or -")
+        if inspect.iscoroutinefunction(write) or inspect.iscoroutinefunction(read_back):
+            raise ValueError("Provide synchronous callbacks to write_verified")
+        if (not callable(write) or not callable(read_back) or not _record(expected)
+                or not expected or type(retry_reads) is not bool
+                or type(timeout) is not int or not 1 <= timeout <= 3600):
+            raise ValueError("Provide a write, a read and a nonempty trusted string record")
+        target = dict(expected)
+        self.step("Write once", lambda _: write(), step_id=operation_id+"-write", timeout=timeout)
+        return self.step("Verify saved record", lambda _: read_back(), expected=target,
+                         step_id=operation_id+"-read", retry_safe=retry_reads, timeout=timeout)
 
     def step(self, label, operation, *, expected=None, validate=None, retry_safe=False,
              step_id=None, timeout=120):

@@ -454,11 +454,18 @@ function Verify({api,task,busy,bulk}){
 
 const defaults={scenario:'swap',fault_batch:6,guarded:true,model:null}
 const allCases={scenarios:Object.keys(scenarios),batches}
-export function Workspace({tab,run,runs,health,api,task,busy,error,load,open,save,show}){
+export function Workspace({tab,run,runs,health,api,task,busy,error,load,open,save,show,shortcut}){
   const [config,setConfig]=useState(defaults),[pair,setPair]=useState(null)
   const [suite,setSuite]=useState(allCases),[benchmark,score]=useState(null)
   const [files,setFiles]=useState(blankFiles),[custom,mode]=useState(false),[local,remember]=useState([])
   const out=useRef(),studio=useRef()
+  const [intent,send]=useState(null)
+  useEffect(()=>{
+    if(shortcut?.action==='files')mode(true)
+    if(shortcut?.action==='simulation')mode(false)
+    if(shortcut?.action==='connect')send(shortcut)
+  },[shortcut])
+  useEffect(()=>{if(tab!==5)send(null)},[tab])
   useEffect(()=>{
     const observer=new IntersectionObserver(([entry])=>{
       if(entry.isIntersecting){entry.target.classList.add('entered');observer.disconnect()}
@@ -521,7 +528,7 @@ export function Workspace({tab,run,runs,health,api,task,busy,error,load,open,sav
       </>}
       {tab===2&&<><div className="mode-row"><small>Baseline vs. guarded</small><Export name="benchmark" data={benchmark} label="Export report"/></div><Benchmark {...{suite,setSuite,busy}} result={benchmark} run={compare}/></>}
       {tab===3&&<HistoryView {...{runs,restore,busy,local}} load={()=>task(load)}/>}
-      {tab===5&&<LiveAgents api={api}/>}
+      {tab===5&&<LiveAgents api={api} intent={intent}/>}
     </div>
     <div className="surface" hidden={tab!==4}><Verify {...{api,task,busy}} bulk={()=>{mode(true);open(0)}}/></div>
   </div>
