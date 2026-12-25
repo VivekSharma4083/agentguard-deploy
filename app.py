@@ -110,8 +110,8 @@ def throttle(bucket, identity, limit):
 
 
 @contextmanager
-def slot(gate):
-    if not gate.acquire(blocking=False):
+def slot(gate, timeout=0):
+    if not gate.acquire(timeout=timeout):
         raise HTTPException(429,"Worker busy",headers={"Retry-After":"5"})
     try:
         yield

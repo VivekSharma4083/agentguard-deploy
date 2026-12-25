@@ -42,7 +42,13 @@ def validate(origin):
 def install(app, origin, connection, throttle, slot):
     secure = origin.startswith("https://")
     cookie = "__Host-ag_session" if secure else "ag_local_session"
+    # Cap CPU use and the number of FastAPI threads waiting for a hash slot.
+    admission = BoundedSemaphore(6)
     hashing = BoundedSemaphore(2)
+
+    def hash_password(password, salt):
+        with slot(admission), slot(hashing, timeout=2):
+            return derive(password, salt)
 
     def sid(request):
         return digest(request.cookies.get(cookie,""))
@@ -96,8 +102,7 @@ def install(app, origin, connection, throttle, slot):
         user=form.username.lower()
         salt=secrets.token_hex(16)
         workspace=secrets.token_hex(16)
-        with slot(hashing):
-            verifier=derive(form.password,salt)
+        verifier=hash_password(form.password,salt)
         with connection() as db:
             if not db.execute("""INSERT INTO guard_users(username,salt,verifier)
                 VALUES(%s,%s,%s) ON CONFLICT DO NOTHING RETURNING username""",
@@ -112,8 +117,7 @@ def install(app, origin, connection, throttle, slot):
         throttle("username",user,10)
         with connection(read=True) as db:
             row=db.execute("SELECT salt,verifier FROM guard_users WHERE username=%s",(user,)).fetchone()
-        with slot(hashing):
-            candidate=derive(form.password,row[0] if row else "00"*16)
+        candidate=hash_password(form.password,row[0] if row else "00"*16)
         if not row or not secrets.compare_digest(candidate,row[1]):
             raise HTTPException(401,"Incorrect username or password.")
         with connection() as db:
@@ -136,8 +140,7 @@ def install(app, origin, connection, throttle, slot):
     def reset(request: Request, response: Response, form: Reset):
         user=form.username.lower()
         salt=secrets.token_hex(16)
-        with slot(hashing):
-            verifier=derive(form.password,salt)
+        verifier=hash_password(form.password,salt)
         with connection() as db:
             if not db.execute("""UPDATE guard_users SET salt=%s,verifier=%s,recovery=NULL
                     WHERE username=%s AND recovery=%s RETURNING username""",
