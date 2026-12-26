@@ -2,6 +2,7 @@ import {scopedFetch,members} from './accounts'
 import React,{useEffect,useState,useRef} from 'react'
 import {Activity,ArrowUpRight,Radio,Copy,X,Plus,Check,Pause,Play,KeyRound,ShieldCheck,Download,ChevronRight,TriangleAlert,Clock3,Plug,RotateCw,Server,Search,FlaskConical,GitBranch,RefreshCw} from 'lucide-react'
 import {Welcome,Sandbox,Trace,Lab} from './review'
+import {Direct} from './direct'
 import {Orbit,Workflow,CodeXml,Users} from 'lucide-react'
 import {configurePython,n8nWorkflow} from './integration.mjs'
 
@@ -42,6 +43,7 @@ function CopyButton({value,label='Copy'}){
 function agentState(a,now){
  if(a.state!=='enabled')return a.state
  if(!a.seen)return 'waiting'
+ if(a.provider)return 'tested'
  return now-a.seen<=45000?'online':'idle'
 }
 function Policy({value,change,disabled}){
@@ -187,7 +189,8 @@ function ManualSetup(){
 function ConnectionDialog({action,call,close,busy,failure,agent,provider,selectProvider}){
  const [custom,edit]=useState(null),[retries,policy]=useState(1)
  const name=custom??(providers[provider][0]+(provider===3?' workflow':' agent'))
- const warning=action==='revoke'?'This permanently disables the key. Future calls will be denied. Past events will remain available.':
+ const warning=action==='revoke'&&agent?.provider?'This disables future dashboard tests and clears the connection details from this view. Past events remain available.':
+  action==='revoke'?'This permanently disables the key. Future calls will be denied. Past events will remain available.':
   action==='rotate'?'The previous key stops working immediately. Update your process before running more steps.':
   'New steps will be denied. In-flight calls cannot be cancelled and their outputs will be blocked if they finish while paused.'
  return <>
@@ -207,7 +210,7 @@ function ConnectionDialog({action,call,close,busy,failure,agent,provider,selectP
     <button className="primary" disabled={!name.trim()||busy}><KeyRound/>Create agent key</button>
   </form>:<>
     <p><b>{agent?.name}</b> · {warning}</p>
-    <button className="primary" disabled={busy} onClick={()=>call(action)}>Confirm {action}</button>
+    <button className="primary" disabled={busy} onClick={()=>call(action)}>Confirm {agent?.provider&&action==='revoke'?'disconnect':action}</button>
   </>}
   {failure&&<div className="alert" role="alert">{failure}</div>}
  </>
@@ -288,6 +291,8 @@ function useFeed(id,run,before,stamp,select){
 }
 
 export function LiveAgents({api,intent}){
+ const connections=useRef(new Map())
+ const [testing,test]=useState(null),[automatic,auto]=useState(false)
  const [provider,selectProvider]=useState(0)
  const [id,select]=useState(''),[run,focus]=useState(''),[filter,change]=useState('all')
  const [modal,dialog]=useState(''),[secret,store]=useState(''),[busy,lock]=useState(false),[error,fail]=useState('')
@@ -311,7 +316,10 @@ export function LiveAgents({api,intent}){
    requestAnimationFrame(()=>document.querySelector('.live-feed')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'}))
  }
  function reviewPolicy(limit){propose(limit);dialog('policy')}
- function connect(){selectProvider(0);fail('');dialog('new')}
+ function direct(agent=null,quick=false){test(agent);auto(quick);fail('');dialog('direct')}
+ function connect(){direct()}
+ function quickTest(){direct(agents.find(a=>a.provider==='router'&&a.state==='enabled'&&a.retries>0),true)}
+ function advanced(){selectProvider(0);fail('');dialog('new')}
  function remember(agent,index){
    selectProvider(index)
    try{localStorage.setItem('guard-guide-'+agent,String(index))}catch{}
@@ -328,6 +336,7 @@ export function LiveAgents({api,intent}){
    lock(true);fail('')
    try{
      const result=await api(action==='new'?'live/agents':'live/agents/'+id,action==='new'?body:{action,...body})
+     if(action==='revoke')connections.current.delete(id)
      if(result.key){
        remember(result.id,provider)
        store(result.key);switchTo(result.id);dialog('setup')
@@ -378,10 +387,11 @@ export function LiveAgents({api,intent}){
  return <div className="live-workspace">
   {message&&<div role="alert" className="alert">{message}<button onClick={()=>refresh(n=>n+1)}>Refresh</button></div>}
   {!data&&!offline&&<div className="card" role="status">Loading connections…</div>}
-  {!data?null:isEmpty&&members?<Welcome {...{connect,trial,busy,progress}}/>:<>
+  {!data?null:isEmpty&&members?<Welcome {...{connect,busy,quickTest}} sample={()=>dialog('sample')}/>:<>
   <div className="mode-row fleet-bar">
    <span className="live-stamp"><i className={'light'+(data&&!offline?' on':'')}/>{offline?'Offline':data?before?'History':'Live · '+clock(data.now):'Connecting…'}</span>
    <div className="actions">
+   <button className="quiet" disabled={busy} onClick={quickTest}><Play/>Run live test</button>
    {members&&<button className="quiet" disabled={busy} onClick={()=>dialog('sample')}><FlaskConical/>Test a step</button>}
    <button className="connect" disabled={busy} onClick={connect}><Plus/> Connect agent</button></div>
   </div>
@@ -404,13 +414,14 @@ export function LiveAgents({api,intent}){
         </button>
       )}</div>
       {registered&&<div className="connection-actions">
+        {current.provider&&<button className="primary" disabled={busy||current.state!=='enabled'} onClick={()=>direct(current)}><Play/>Test this agent</button>}
         <Policy value={current.retries} disabled={busy||!!offline} change={reviewPolicy}/>
         <p>Only safe steps can retry. <button className="lab-link" onClick={()=>switchView('Retry lab')}>Compare limits</button></p>
         <div className="actions">
-         <button className="quiet" disabled={busy} onClick={()=>guide('setup')}><Plug/>Setup</button>
+         {!current.provider&&<button className="quiet" disabled={busy} onClick={()=>guide('setup')}><Plug/>Setup</button>}
          {current.state==='paused'?<button className="quiet" disabled={busy} onClick={()=>call('resume')}><Play/>Resume</button>:<button className="quiet" disabled={busy} onClick={()=>dialog('pause')}><Pause/>Pause</button>}
         </div>
-        <div className="row"><button className="text-btn" disabled={busy} onClick={()=>guide('rotate')}>Rotate key</button><button className="text-btn warn" disabled={busy} onClick={()=>dialog('revoke')}>Revoke key</button></div>
+        <div className="row">{!current.provider&&<button className="text-btn" disabled={busy} onClick={()=>guide('rotate')}>Rotate key</button>}<button className="text-btn warn" disabled={busy} onClick={()=>dialog('revoke')}>{current.provider?'Disconnect':'Revoke key'}</button></div>
       </div>}
     </aside>
     <section className="card live-feed" key={id}>
@@ -450,8 +461,11 @@ export function LiveAgents({api,intent}){
     </section>
   </div>
   </>}
-  {modal&&<Dialog close={close} title={{new:'Connect agent',setup:'Agent setup',pause:'Pause agent',rotate:'Rotate key',revoke:'Revoke key',sample:'Browser test',policy:'Change retry limit'}[modal]}>
-    {modal==='setup'?<Setup {...{secret,close,provider,offline}} agent={current} selectProvider={i=>remember(id,i)}/>:modal==='sample'?<Sandbox {...{trial,busy,progress}}/>:
+  {modal&&<Dialog close={close} title={{direct:automatic?'Live recovery test':testing?'Test agent':'Connect agent',new:'SDK setup',setup:'Agent setup',pause:'Pause agent',rotate:'Rotate key',revoke:current?.provider?'Disconnect agent':'Revoke key',sample:'Browser test',policy:'Change retry limit'}[modal]}>
+    {modal==='direct'?<Direct api={api} advanced={advanced} existing={testing} auto={automatic} local={data?.local_model}
+      cache={connections} lock={lock} select={switchTo} refresh={()=>refresh(n=>n+1)}
+      review={key=>{close();review(key)}}/>:
+    modal==='setup'?<Setup {...{secret,close,provider,offline}} agent={current} selectProvider={i=>remember(id,i)}/>:modal==='sample'?<Sandbox {...{trial,busy,progress}}/>:
     modal==='policy'?<><p>Change <b>{current?.name}</b> from {current?.retries} to {cap} automatic retries? This affects future decisions, including pending safe steps.</p>
     <button className="primary" disabled={busy} onClick={()=>call('policy',{retries:cap})}>Apply limit</button>{error&&<p role="alert">{error}</p>}</>:
     <ConnectionDialog {...{call,busy,close,provider,selectProvider}} failure={error} action={modal} agent={current}/>}

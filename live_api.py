@@ -1,5 +1,8 @@
 """Operator management and scoped agent callbacks for one AgentGuard workspace."""
+import asyncio
 import hashlib
+from threading import BoundedSemaphore
+import direct
 import json
 import os
 import re
@@ -10,7 +13,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import HTTPException, Query, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 from workflow import check_records, tracer
 from reliability import replay_attempts
@@ -33,6 +36,7 @@ class Payload(BaseModel):
 class Register(Payload):
     name: Label
     retries: Retries = 1
+    provider: direct.Provider | None = None
 
 
 class Command(Payload):
@@ -77,6 +81,11 @@ def event_dict(row):
     item["fields"]=json.loads(item["fields"])
     item["safe"]=bool(item["safe"])
     return item
+
+
+def provider_for(agent):
+    # Dashboard connections have no ingestion key and a separate ID namespace.
+    return agent.split("_")[1] if agent.startswith("ui_") else None
 
 
 def now_ms():
@@ -134,10 +143,12 @@ def install(app, connection, postgres, throttle, accounts=False):
 
     @app.post("/live/agents",status_code=201)
     def register(request:Request, config:Register):
-        key = "ag_live_"+secrets.token_urlsafe(32)
-        ident = secrets.token_hex(10)
+        if config.provider=="local" and not direct.LOCAL:
+            raise HTTPException(422,"Workspace model unavailable")
+        key = None if config.provider else "ag_live_"+secrets.token_urlsafe(32)
+        ident = (f"ui_{config.provider}_" if config.provider else "")+secrets.token_hex(10)
         with session() as db:
-            params=(ident,config.name,digest(key),"enabled",config.retries,now_ms())
+            params=(ident,config.name,digest(key) if key else None,"enabled",config.retries,now_ms())
             if accounts:
                 wid=request.state.workspace
                 sql(db,"SELECT id FROM workspaces WHERE id=? FOR UPDATE",wid)
@@ -147,7 +158,7 @@ def install(app, connection, postgres, throttle, accounts=False):
                     *params,wid)
             else:
                 sql(db,"INSERT INTO live_agents(id,name,digest,state,retries,created) VALUES(?,?,?,?,?,?)",*params)
-        return {"id":ident,"key":key}
+        return {"id":ident,"provider":config.provider} if config.provider else {"id":ident,"key":key}
 
     @app.post("/live/agents/{agent}")
     def manage(request:Request, agent:Key, command:Command):
@@ -163,6 +174,8 @@ def install(app, connection, postgres, throttle, accounts=False):
                     raise HTTPException(422,"Choose a retry limit")
                 sql(db,"UPDATE live_agents SET retries=? WHERE id=?",command.retries,agent)
             elif command.action=="rotate":
+                if provider_for(agent):
+                    raise HTTPException(409,"Dashboard connections do not use agent keys")
                 key="ag_live_"+secrets.token_urlsafe(32)
                 sql(db,"UPDATE live_agents SET digest=?,seen=NULL WHERE id=?",digest(key),agent)
                 return {"id":agent,"key":key}
@@ -240,16 +253,24 @@ def install(app, connection, postgres, throttle, accounts=False):
                         " ORDER BY deadline DESC LIMIT 40",*values,now_ms()).fetchall()
         events=list(map(event_dict,rows[:limit]))
         version=digest(json.dumps(agents,separators=(",",":")))
-        return dict(now=now_ms(),revision=version,
-                    agents=None if version==revision else [dict(zip(AGENTS.split(","),a)) for a in agents],
+        return dict(now=now_ms(),revision=version,local_model=bool(direct.LOCAL),
+                    agents=None if version==revision else [
+                        dict(zip(AGENTS.split(","),a),provider=provider_for(a[0])) for a in agents],
                     events=events,more=len(rows)>limit,
                     stalled=[dict(zip(("agent","run_key","label","deadline"),r)) for r in stalled])
 
     @app.post("/agent/events")
     def ingest(request:Request,event:Event):
-        token=credential(request)
+        return record(event,token=credential(request))
+
+    def record(event,*,token=None,owned_agent=None,workspace=None,no_repeat=False):
         with tracer.start_as_current_span("live.step") as span, session() as db:
-            row=sql(db,"SELECT id,state,retries FROM live_agents WHERE digest=?"+lock,token).fetchone()
+            if owned_agent is None:
+                row=sql(db,"SELECT id,state,retries FROM live_agents WHERE digest=?"+lock,token).fetchone()
+            else:
+                scope,params=(" AND workspace=?",(workspace,)) if accounts else ("",())
+                row=sql(db,"SELECT id,state,retries FROM live_agents WHERE id=?"+scope+lock,
+                        owned_agent,*params).fetchone()
             if not row or row[1]=="revoked":
                 raise HTTPException(401,"Invalid or revoked agent key")
             agent,state,retries=row
@@ -299,7 +320,7 @@ def install(app, connection, postgres, throttle, accounts=False):
                 if state!="enabled":
                     reason="paused"
                 if reason:
-                    if safe and event.attempt<=retries and reason not in ("paused","deadline"):
+                    if safe and not no_repeat and event.attempt<=retries and reason not in ("paused","deadline"):
                         phase,action="retry","retry"
                         deadline=now+60000
                     else:
@@ -322,3 +343,65 @@ def install(app, connection, postgres, throttle, accounts=False):
             return {"action":action,"reason":reason,"fields":fields,"phase":phase}
 
     app.state.ingest=ingest
+
+    running=BoundedSemaphore(6)
+
+    @app.post("/live/agents/{agent}/test")
+    def launch(request:Request,agent:Key,spec:direct.TestSpec):
+        workspace=request.state.workspace if accounts else None
+        with session(read=True) as db:
+            owned(db,request,agent)
+        provider=provider_for(agent)
+        if provider not in direct.NAMES:
+            raise HTTPException(409,"Select a dashboard connection")
+        try:
+            direct.validate_config(provider,spec)
+        except direct.Problem as exc:
+            raise HTTPException(422,str(exc)) from None
+        throttle("dashboard-tests",workspace or request.client.host,10)
+        run=secrets.token_hex(12)
+
+        def frame(**fields):
+            return json.dumps({"run":run,**fields},separators=(",",":"))+"\n"
+
+        async def send(event,**options):
+            return await asyncio.to_thread(record,event,owned_agent=agent,workspace=workspace,**options)
+
+        async def stream():
+            if not running.acquire(blocking=False):
+                yield frame(phase="error",message="All test slots are busy. Try again shortly.")
+                return
+            try:
+                feedback=""
+                for attempt in range(1,4):
+                    ids=dict(run=run,step="test",attempt=attempt)
+                    label=direct.NAMES[provider]+" / "+spec.rule
+                    if await request.is_disconnected():
+                        return
+                    start=await send(Start(**ids,kind="start",label=label,check="validator",
+                                           timeout=55,retry_safe=spec.repeatable))
+                    if start["action"]!="execute":
+                        yield frame(phase="error",message="Execution denied. Check pause and retry settings.")
+                        return
+                    yield frame(phase="started",attempt=attempt)
+                    output,feedback,error=await direct.predict(provider,spec,attempt,feedback)
+                    finish=Finish(**ids,kind="finish",error=error or None,valid=not feedback)
+                    result=await send(finish,no_repeat=bool(error))
+                    reason=result["reason"]
+                    message={"paused":"Agent paused. Output withheld.","deadline":"Deadline exceeded."}.get(reason,feedback)
+                    yield frame(phase=result["phase"],attempt=attempt,message=message,reason=reason,
+                                preview="" if reason in ("deadline","paused") else output[:1500],
+                                truncated=len(output)>1500)
+                    if result["action"]!="retry":
+                        return
+                    await asyncio.sleep(1.2*attempt)
+            except HTTPException as exc:
+                yield frame(phase="error",message="Connection revoked." if exc.status_code==401 else
+                            "Test interrupted. Check connection status and Activity before retrying.")
+            except Exception:
+                # Remote exceptions may contain private URLs or credential headers.
+                yield frame(phase="error",message="Test interrupted. Review Activity before repeating the task.")
+            finally:
+                running.release()
+
+        return StreamingResponse(stream(),media_type="application/x-ndjson",headers={"X-Accel-Buffering":"no"})

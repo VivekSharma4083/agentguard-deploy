@@ -55,6 +55,45 @@
 .connect-dialog pre,.connect-dialog .api-host{padding:13px;background:#08090c;border-radius:8px;overflow-wrap:anywhere;white-space:pre-wrap}
 .studio .token-box{background:var(--wash);padding:16px;border-radius:13px;border:1px solid var(--glow)}
 .studio .token-box input{font:13px Plex,monospace}
+.studio .connect-dialog:has(.no-code){max-width:min(625px,95vw);max-height:91svh}
+.no-code form,.test-result,.ticket-demo,.direct-intro{display:flex;flex-direction:column;gap:16px}
+.studio .no-code form label+label,.studio .no-code .primary,.studio .no-code p,.studio .ticket-demo p{margin:0}
+.no-code .direct-title,.test-buttons,.test-pair,.test-banner,.ticket-demo span,.test-timeline p:has(svg){display:flex;align-items:center;gap:12px}
+.no-code .direct-title{color:var(--ink);padding:10px 14px;background:var(--wash);border-radius:12px}
+.direct-title button{margin-left:auto}
+.no-code .kit-grid button:last-child{grid-column:1/-1;background:var(--wash)}
+.no-code .kit-grid button:last-child span{color:var(--ink)}
+.test-pair,.test-buttons{flex-wrap:wrap}
+.test-pair label,.test-buttons button{flex:1 1 154px;min-width:0}
+.no-code textarea{display:block;margin-top:8px;resize:vertical;min-height:85px}
+.studio .no-code small,.studio .ticket-demo small{color:#b9bdcb;line-height:1.55;font-size:13px}
+.studio .no-code details label{margin-top:12px}
+.no-code .retry-consent{background:#191b22;border:1px solid #ffffff12;padding:14px;border-radius:12px}
+.no-code .retry-consent label:first-child{display:flex;align-items:center;gap:9px;cursor:pointer;color:#effaf4}
+.retry-consent input[type=checkbox]{width:18px;height:18px;accent-color:#9ffbd6}
+.retry-consent small{display:block;margin:7px 0 0}
+.studio .no-code .retry-consent small+label{margin-top:12px}
+.ticket-demo,.test-banner{position:relative;padding:20px;border-radius:16px;background:radial-gradient(ellipse at 110% 0,#80baff25,transparent 75%),#13161e;border:1px solid #a3bdff30}
+.ticket-demo{gap:10px;margin:8px 0}
+.ticket-demo span,.test-banner.good{color:var(--ink)}
+.ticket-demo b{font-size:18px;letter-spacing:-.02em}
+.ticket-demo span{border-top:1px solid #ffffff15;padding-top:14px;font-size:14px}
+.test-banner{background:radial-gradient(ellipse at 110% 0,#69ffd625,transparent 80%),#14181e}
+.test-banner.bad{color:#ffaf9c;background:#ff977613}
+.test-banner>span{display:grid;place-items:center;background:#ffffff09;height:46px;width:46px;border-radius:14px}
+.studio .test-banner h3{font-size:24px;line-height:1.15;margin:3px 0 0}
+.test-banner svg{width:24px;height:24px}
+.test-timeline{padding:0 8px;max-height:48svh;overflow:auto}
+.test-timeline article{position:relative;display:grid;gap:7px;border-left:1px solid #ffffff28;padding:0 0 18px 22px;animation:glide .3s;--tone:#b6b6ff}
+.test-timeline article:last-child{padding-bottom:2px}
+.test-timeline article:is(.passed,.recovered){--tone:var(--ink)}
+.test-timeline article:is(.retry,.blocked,.error){--tone:#ffb58d}
+.test-timeline i{position:absolute;top:5px;left:-5px;width:9px;height:9px;border-radius:50%;background:var(--tone);box-shadow:0 0 13px var(--tone)}
+.test-timeline b{color:var(--tone)}
+.studio .test-timeline small,.studio .ticket-demo small{font:11px Plex,monospace;letter-spacing:.08em}
+.studio .test-timeline pre{margin:0;color:white;max-height:140px;overflow:auto;font-size:14px}
+.test-timeline p svg{flex:none}
+@media(prefers-reduced-motion:reduce){.studio .test-timeline article,.no-code .rotating{animation:none}}
 .studio .kit-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:20px 0}
 .studio .kit-grid button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:12px;background:#17191f;border:1px solid #ffffff18;padding:15px 12px;border-radius:13px;transition:background .2s,border-color .2s}
 .studio .kit-grid~details,.studio .connection-guide details{margin-top:16px}

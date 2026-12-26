@@ -75,13 +75,22 @@ export function Sandbox({trial,busy,progress}){
  </form>
 }
 
-export function Welcome({connect,trial,busy,progress}){
+export function Welcome({connect,quickTest,sample,busy}){
  return <div className="launch-grid">
-   <div className="card"><Sandbox {...{trial,busy,progress}}/></div>
+   <div className="card sandbox direct-intro">
+    <div className="mini-head"><Activity/> Live recovery · No API key</div>
+    <h3>Watch a failure heal</h3>
+    <p>Run a ticket classifier on a misleading subject line. Watch AgentGuard detect a wrong route and retry with the full ticket.</p>
+    <div className="ticket-demo"><small>INCOMING TICKET</small><b>I cannot access my account</b>
+     <p>I noticed a duplicate invoice payment and need a refund. I was charged twice on my card.</p>
+     <span><ShieldCheck/> Expected route · Billing</span></div>
+    <button className="primary" disabled={busy} onClick={quickTest}><Play/>Run live test<ArrowRight/></button>
+    <button className="quiet" onClick={sample} disabled={busy}>Test a step</button>
+   </div>
    <div className="card plug-card">
     <div className="mini-head"><Plug/> Integrations</div>
     <h3>Connect your agent</h3>
-    <p>OpenAI, LangGraph, CrewAI, n8n or your own Python or Node.js workflow.</p>
+    <p>Test OpenAI, LangGraph, CrewAI, n8n or your own HTTPS agent. No code or downloads required.</p>
     <div className="wire" aria-hidden="true">
      <svg viewBox="0 0 480 132" preserveAspectRatio="none">
       <defs><linearGradient id="wireGradient"><stop stopColor="#9e99ff"/><stop offset=".51" stopColor="#acffdf"/><stop offset="1" stopColor="#69bbff"/></linearGradient></defs>
@@ -89,7 +98,7 @@ export function Welcome({connect,trial,busy,progress}){
      </svg>
      <div><ShieldCheck/></div>
     </div>
-    <ol>{['Choose your framework and create a key.','Add two Python lines or import an n8n workflow.','Run your agent and watch its checks here.'].map(t=><li key={t}>{t}</li>)}</ol>
+    <ol>{['Choose a provider or webhook.','Write a test message and choose a pass rule.','Run the test and follow each attempt live.'].map(t=><li key={t}>{t}</li>)}</ol>
     <button className="primary" disabled={busy} onClick={connect}><Plug/>Connect agent<ArrowUpRight/></button>
    </div>
  </div>
