@@ -8,7 +8,7 @@ const evidence={execution:'Execution only',validator:'Client validator',exact:'E
 const choices=[['Recover','Rome','Paris'],['Block','Rome','Paris'],['Pass','Paris','Paris']]
 const destinations=[
  [5,'Live agents','Monitor steps, review runs and compare retry limits',Activity],
- [5,'Connect agent','Add a Python or Node.js client and create a key',Plug,'connect'],
+ [5,'Connect agent','OpenAI, LangGraph, CrewAI, n8n, Python or Node.js',Plug,'connect'],
  [0,'Check my data','Compare CSV or JSON files and export a repair',Layers,'files'],
  [1,'Compare two outputs','Check two proposals against one source',GitBranch,'files'],
  [4,'Verify fields','Compare a single record with a reference',ShieldCheck],
@@ -79,9 +79,9 @@ export function Welcome({connect,trial,busy,progress}){
  return <div className="launch-grid">
    <div className="card"><Sandbox {...{trial,busy,progress}}/></div>
    <div className="card plug-card">
-    <div className="mini-head"><Plug/> Python & Node.js</div>
+    <div className="mini-head"><Plug/> Integrations</div>
     <h3>Connect your agent</h3>
-    <p>Monitor a real workflow from your own environment.</p>
+    <p>OpenAI, LangGraph, CrewAI, n8n or your own Python or Node.js workflow.</p>
     <div className="wire" aria-hidden="true">
      <svg viewBox="0 0 480 132" preserveAspectRatio="none">
       <defs><linearGradient id="wireGradient"><stop stopColor="#9e99ff"/><stop offset=".51" stopColor="#acffdf"/><stop offset="1" stopColor="#69bbff"/></linearGradient></defs>
@@ -89,7 +89,7 @@ export function Welcome({connect,trial,busy,progress}){
      </svg>
      <div><ShieldCheck/></div>
     </div>
-    <ol>{['Name a connection and set a retry limit.','Add the client and a scoped key to your agent.','Wrap a step and watch its decisions here.'].map(t=><li key={t}>{t}</li>)}</ol>
+    <ol>{['Choose your framework and create a key.','Add two Python lines or import an n8n workflow.','Run your agent and watch its checks here.'].map(t=><li key={t}>{t}</li>)}</ol>
     <button className="primary" disabled={busy} onClick={connect}><Plug/>Connect agent<ArrowUpRight/></button>
    </div>
  </div>

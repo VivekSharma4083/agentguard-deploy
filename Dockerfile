@@ -2,7 +2,7 @@ FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809
 WORKDIR /ui
 COPY package*.json ./
 RUN npm ci
-COPY dashboard.jsx art.js orbits.js theme.css build.mjs studio.jsx studio.css datasets.mjs live.jsx live.css accounts.jsx accounts.css review.jsx ./
+COPY dashboard.jsx art.js orbits.js theme.css build.mjs studio.jsx studio.css datasets.mjs live.jsx live.css accounts.jsx accounts.css review.jsx integration.mjs ./
 RUN npm run build
 
 FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76

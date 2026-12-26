@@ -2,6 +2,8 @@ import {scopedFetch,members} from './accounts'
 import React,{useEffect,useState,useRef} from 'react'
 import {Activity,ArrowUpRight,Radio,Copy,X,Plus,Check,Pause,Play,KeyRound,ShieldCheck,Download,ChevronRight,TriangleAlert,Clock3,Plug,RotateCw,Server,Search,FlaskConical,GitBranch,RefreshCw} from 'lucide-react'
 import {Welcome,Sandbox,Trace,Lab} from './review'
+import {Orbit,Workflow,CodeXml,Users} from 'lucide-react'
+import {configurePython,n8nWorkflow} from './integration.mjs'
 
 const names={started:'Started',retry:'Retrying',passed:'Passed',recovered:'Recovered',blocked:'Blocked'}
 const reasons={mismatch:'Fields differ',invalid_output:'Invalid output',validation:'Validation failed',timeout:'Tool timed out',exception:'Tool exception',paused:'Agent paused',deadline:'Deadline missed'}
@@ -51,6 +53,7 @@ function Policy({value,change,disabled}){
 }
 function Dialog({title,close,children}){
  const el=useRef()
+ useEffect(()=>{el.current.scrollTop=0},[title])
  useEffect(()=>{
    const node=el.current
    node.showModal()
@@ -71,18 +74,97 @@ const saved = await guard.writeVerified(
   'save-record', saveOnce, readRecord,
   {expected: trustedRecord, retryReads: true}
 )`]
-function Setup({secret,close}){
- const [lang,choose]=useState(0),[show,reveal]=useState(false)
+const providers=[
+ ['OpenAI','Agents SDK or client',Orbit,'Runner','run_sync() or await run()'],
+ ['LangGraph','Compiled graph',GitBranch,'graph','invoke() or await ainvoke()'],
+ ['CrewAI','Crew execution',Users,'crew','kickoff() or await kickoff_async()'],
+ ['n8n','No code · Import JSON',Workflow],
+ ['Custom','Python or Node.js',CodeXml]
+]
+function GuideDownload({workflow}){
+ const [error,fail]=useState('')
+ const filename=workflow?'agentguard-n8n.json':'agentguard_live.py'
+ async function save(){
+  fail('')
+  try{
+   let content
+   if(workflow)content=JSON.stringify(n8nWorkflow(host),null,2)
+   else{
+    const response=await scopedFetch('/live/sdk/agentguard_live.py')
+    if(!response.ok||response.redirected)throw Error('Client unavailable. Check your connection and try again.')
+    content=configurePython(await response.text(),host)
+   }
+   const link=document.createElement('a')
+   link.href=URL.createObjectURL(new Blob([content],{type:workflow?'application/json':'text/plain'}))
+   link.download=filename
+   link.click()
+   setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+  }catch(e){fail(e.message)}
+ }
+ return <><button type="button" className="kit-file" onClick={save}><Download/>{filename}</button>
+ {error&&<p className="alert" role="alert">{error}</p>}</>
+}
+function Guide({provider,secret}){
+ const [client,choose]=useState(false)
+ const [name,,,variable,methods]=providers[provider]
+ if(name==='n8n')return <div className="connection-guide">
+  <h4>1. Import into n8n</h4>
+  <GuideDownload workflow/>
+  <p>In a new workflow choose <b>⋯ → Import from File</b>. The workflow is inactive and contains no secrets.</p>
+  <h4>2. Add one Header Auth credential</h4>
+  <p>Set Name to <code>Authorization</code> and Value to <code>Bearer </code> followed by your key. Select it in both <b>AgentGuard start</b> and <b>AgentGuard finish</b>.</p>
+  {secret&&<CopyButton value={'Bearer '+secret} label="Copy header value"/>}
+  <h4>3. Execute workflow</h4>
+  <p>Test the sample, then replace the sample node with your AI Agent. Return one item per input with a nonempty <code>output</code> string. Connect later actions to <b>Approved output</b>.</p>
+  <p>Only the verdict and run metadata leave n8n. The workflow blocks failures without repeating tools.</p>
+ </div>
+ const isClient=provider===0&&client
+ const target=isClient?'client':variable
+ const code='from agentguard_live import monitor\n'+target+' = monitor('+target+')'
+ return <div className="connection-guide">
+  <h4>1. Save beside your Python script</h4>
+  <GuideDownload/>
+  <p>Python 3.10+ · This file includes the server address. AgentGuard needs no extra packages or model credentials.</p>
+  {provider===0&&<div className="toggle">{['Agents SDK','OpenAI client'].map((label,i)=><button key={label} aria-pressed={Number(client)===i} onClick={()=>choose(!!i)}>{label}</button>)}</div>}
+  <h4>2. Add two lines</h4>
+  <p>{isClient?'After creating your OpenAI or AsyncOpenAI client':provider===0?'After importing Runner from agents':provider===1?'After compiling your graph':'After creating your crew'}. Use your variable name.</p>
+  <div className="kit-code"><pre>{code}</pre><CopyButton value={code} label="Copy code"/></div>
+  <h4>3. Run your agent as usual</h4>
+  <p>Paste your agent key at the hidden terminal prompt or set <code>AGENTGUARD_AGENT_KEY</code> in your environment. Watch for the first call here.</p>
+  <details><summary>Coverage and safe retries <ChevronRight/></summary>
+   <p>Tracks {isClient?'responses.create() and chat.completions.create()':methods}. One non-streaming call creates one run. Nested tools are not individually traced. The default check catches errors and missing results. Add a local rule for correctness.</p>
+   <pre>{target+' = monitor('+target+', validate=my_check)'}</pre>
+   <p>Return True from <code>my_check(result)</code> to release the native result. Add <code>retry_safe=True</code> only if the entire call and all its tools can safely run again.</p>
+  </details>
+ </div>
+}
+function Setup({secret,close,agent,provider,selectProvider,offline}){
+ const [show,reveal]=useState(false)
+ const connected=agent?.seen&&agent.state==='enabled'
+ return <>
+  <div className="kit-status">
+   <select aria-label="Integration guide" value={provider} onChange={e=>selectProvider(Number(e.target.value))}>
+    {providers.map(([name],i)=><option key={name} value={i}>{name}</option>)}
+   </select>
+   <span role="status" className={connected&&!offline?'verified':''}><Radio/>{offline?'Reconnecting':agent?.state==='paused'?'Agent paused':connected?'Signal received':'Waiting for signal'}</span>
+  </div>
+  {secret?<div className="token-box"><b>Save your agent key</b><p>Shown once. Keep it out of prompts and source control.</p>
+    <div className="row"><input aria-label="Agent key" type={show?'text':'password'} autoComplete="off" readOnly value={secret}/>
+    <button className="quiet" onClick={()=>reveal(!show)}>{show?'Hide':'Show'}</button><CopyButton value={secret}/></div></div>:
+    <p>Use the key you saved for this agent. If you lost it, rotate the key from the agent menu.</p>}
+  {['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&<p>Local server. For agents on other machines or n8n Cloud, download the guide from your public HTTPS deployment.</p>}
+  {provider===4?<ManualSetup/>:<Guide key={provider} provider={provider} secret={secret}/>}
+  <button className="primary" onClick={close}>Done <Check/></button>
+ </>
+}
+function ManualSetup(){
+ const [lang,choose]=useState(0)
  const file=lang?'agentguard_live.mjs':'agentguard_live.py'
  return <>
-   {secret&&<div className="token-box"><b>Save this key now</b><p>Shown once. Keep it in your agent’s secret store, outside prompts and source control.</p>
-     <div className="row"><input aria-label="Agent key" type={show?'text':'password'} autoComplete="off" readOnly value={secret}/>
-     <button className="quiet" onClick={()=>reveal(!show)}>{show?'Hide':'Show'}</button><CopyButton value={secret}/></div></div>}
    <div className="toggle">{['Python','Node.js'].map((name,i)=><button key={name} aria-pressed={lang===i} onClick={()=>choose(i)}>{name}</button>)}</div>
    <h4>1. Configure your agent process</h4>
    <p>Set <code>AGENTGUARD_AGENT_KEY</code> to your agent key and <code>AGENTGUARD_URL</code> to the origin below.</p>
    <div className="row api-host"><code>{host}</code><CopyButton value={host}/></div>
-   {['localhost','127.0.0.1','[::1]'].includes(location.hostname)&&<p>Loopback works on this machine. Agents on other machines need a reachable HTTPS deployment.</p>}
    <h4>2. Save the client beside your agent</h4>
    <a className="text-btn" download href={'/live/sdk/'+file}><Download/>{file}</a>
    <p>Test the connection from that directory.</p>
@@ -100,19 +182,28 @@ function Setup({secret,close}){
       <a className="text-btn" download href="/live/sdk/live_example.py"><Download/>live_example.py</a>
       <p>Run <code>python live_example.py</code>. To test recovery, set <code>INJECT_MAPPING_FAULT=1</code> in the agent process and allow a retry. The first proposal deliberately uses the wrong field name.</p>
    </details>}
-   <button className="primary" onClick={close}>Done <Check/></button>
  </>
 }
-function ConnectionDialog({action,call,close,busy,failure,agent}){
- const [name,edit]=useState(''),[retries,policy]=useState(1)
+function ConnectionDialog({action,call,close,busy,failure,agent,provider,selectProvider}){
+ const [custom,edit]=useState(null),[retries,policy]=useState(1)
+ const name=custom??(providers[provider][0]+(provider===3?' workflow':' agent'))
  const warning=action==='revoke'?'This permanently disables the key. Future calls will be denied. Past events will remain available.':
   action==='rotate'?'The previous key stops working immediately. Update your process before running more steps.':
   'New steps will be denied. In-flight calls cannot be cancelled and their outputs will be blocked if they finish while paused.'
  return <>
-  {action==='new'?<form onSubmit={e=>{e.preventDefault();call('new',{name:name.trim(),retries})}}>
-    <label>Agent name<input autoFocus required maxLength={72} value={name} onChange={e=>edit(e.target.value)} placeholder="Customer sync agent"/></label>
-    <Policy value={retries} change={policy}/>
-    <p>Only steps your code marks safe can be retried. The client withholds failed outputs and stops when retries run out.</p>
+  {action==='new'?<form onSubmit={e=>{e.preventDefault();call('new',{name:name.trim(),retries:provider===3?0:retries})}}>
+    <p>Choose how your agent runs. Your model credentials stay with you.</p>
+    <div className="kit-grid" role="group" aria-label="Choose integration">
+     {providers.map(([title,description,Icon],i)=><button type="button" key={title} aria-pressed={i===provider} disabled={busy} onClick={()=>selectProvider(i)}>
+      <Icon/><span>{title}<small>{description}</small></span>{i===provider&&<Check/>}
+     </button>)}
+    </div>
+    <label>Agent name<input required maxLength={72} value={name} onChange={e=>edit(e.target.value)} placeholder="Customer sync agent"/></label>
+    {provider===3?<p>Import a ready-to-test workflow. A failed check stops the run without repeating your agent.</p>:
+    <details><summary>Retry settings <ChevronRight/></summary>
+     <Policy value={retries} change={policy}/>
+     <p>Only operations you explicitly mark safe can retry. All other failures stop the run.</p>
+    </details>}
     <button className="primary" disabled={!name.trim()||busy}><KeyRound/>Create agent key</button>
   </form>:<>
     <p><b>{agent?.name}</b> · {warning}</p>
@@ -197,6 +288,7 @@ function useFeed(id,run,before,stamp,select){
 }
 
 export function LiveAgents({api,intent}){
+ const [provider,selectProvider]=useState(0)
  const [id,select]=useState(''),[run,focus]=useState(''),[filter,change]=useState('all')
  const [modal,dialog]=useState(''),[secret,store]=useState(''),[busy,lock]=useState(false),[error,fail]=useState('')
  const [stamp,refresh]=useState(0),[pages,page]=useState([0]),[search,find]=useState(''),[query,match]=useState('')
@@ -219,7 +311,17 @@ export function LiveAgents({api,intent}){
    requestAnimationFrame(()=>document.querySelector('.live-feed')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'}))
  }
  function reviewPolicy(limit){propose(limit);dialog('policy')}
- function connect(){fail('');dialog('new')}
+ function connect(){selectProvider(0);fail('');dialog('new')}
+ function remember(agent,index){
+   selectProvider(index)
+   try{localStorage.setItem('guard-guide-'+agent,String(index))}catch{}
+ }
+ function guide(action){
+   let value=0
+   try{value=Number(localStorage.getItem('guard-guide-'+id))}catch{}
+   selectProvider(providers[value]?value:0)
+   dialog(action)
+ }
  useEffect(()=>{if(intent)connect()},[intent])
  async function call(action,body={}){
    if(busy)return
@@ -227,6 +329,7 @@ export function LiveAgents({api,intent}){
    try{
      const result=await api(action==='new'?'live/agents':'live/agents/'+id,action==='new'?body:{action,...body})
      if(result.key){
+       remember(result.id,provider)
        store(result.key);switchTo(result.id);dialog('setup')
      }else dialog('')
      refresh(n=>n+1)
@@ -304,10 +407,10 @@ export function LiveAgents({api,intent}){
         <Policy value={current.retries} disabled={busy||!!offline} change={reviewPolicy}/>
         <p>Only safe steps can retry. <button className="lab-link" onClick={()=>switchView('Retry lab')}>Compare limits</button></p>
         <div className="actions">
-         <button className="quiet" disabled={busy} onClick={()=>dialog('setup')}><Plug/>Setup</button>
+         <button className="quiet" disabled={busy} onClick={()=>guide('setup')}><Plug/>Setup</button>
          {current.state==='paused'?<button className="quiet" disabled={busy} onClick={()=>call('resume')}><Play/>Resume</button>:<button className="quiet" disabled={busy} onClick={()=>dialog('pause')}><Pause/>Pause</button>}
         </div>
-        <div className="row"><button className="text-btn" disabled={busy} onClick={()=>dialog('rotate')}>Rotate key</button><button className="text-btn warn" disabled={busy} onClick={()=>dialog('revoke')}>Revoke key</button></div>
+        <div className="row"><button className="text-btn" disabled={busy} onClick={()=>guide('rotate')}>Rotate key</button><button className="text-btn warn" disabled={busy} onClick={()=>dialog('revoke')}>Revoke key</button></div>
       </div>}
     </aside>
     <section className="card live-feed" key={id}>
@@ -336,7 +439,7 @@ export function LiveAgents({api,intent}){
         <div className="live-empty">
           <div className="antenna"><Radio/></div>
           <h4>{!loaded?'Connecting…':!current?'Bring an agent online':events.length?'No matching events':'Waiting for a step'}</h4>
-          <p>{!current?'Create a scoped key, add the Python or Node.js client and wrap the steps you want to guard.':events.length?'Change your search or event filter.':'The first guarded call will appear here. A heartbeat only updates connection status.'}</p>
+          <p>{!current?'Choose OpenAI, LangGraph, CrewAI, n8n or a custom Python or Node.js agent.':events.length?'Change your search or event filter.':'The first guarded call will appear here. A heartbeat only updates connection status.'}</p>
           {!current&&data&&<button className="quiet" onClick={connect}><Plug/>Connect your first agent</button>}
         </div>}
       {(before||data?.more)&&<div className="pager">
@@ -348,10 +451,10 @@ export function LiveAgents({api,intent}){
   </div>
   </>}
   {modal&&<Dialog close={close} title={{new:'Connect agent',setup:'Agent setup',pause:'Pause agent',rotate:'Rotate key',revoke:'Revoke key',sample:'Browser test',policy:'Change retry limit'}[modal]}>
-    {modal==='setup'?<Setup secret={secret} close={close}/>:modal==='sample'?<Sandbox {...{trial,busy,progress}}/>:
+    {modal==='setup'?<Setup {...{secret,close,provider,offline}} agent={current} selectProvider={i=>remember(id,i)}/>:modal==='sample'?<Sandbox {...{trial,busy,progress}}/>:
     modal==='policy'?<><p>Change <b>{current?.name}</b> from {current?.retries} to {cap} automatic retries? This affects future decisions, including pending safe steps.</p>
     <button className="primary" disabled={busy} onClick={()=>call('policy',{retries:cap})}>Apply limit</button>{error&&<p role="alert">{error}</p>}</>:
-    <ConnectionDialog {...{call,busy,close}} failure={error} action={modal} agent={current}/>}
+    <ConnectionDialog {...{call,busy,close,provider,selectProvider}} failure={error} action={modal} agent={current}/>}
   </Dialog>}
  </div>
 }

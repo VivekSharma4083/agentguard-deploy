@@ -1,14 +1,27 @@
 """AgentGuard client. Python 3.10+, standard library only. One instance per sequential run."""
 import asyncio
+import getpass
 import http.client
 import inspect
 import json
 import os
 import re
 import secrets
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
+
+DEFAULT_URL = None
+
+
+def _agent_key():
+    key = os.getenv("AGENTGUARD_AGENT_KEY")
+    if not key and sys.stdin and sys.stdin.isatty():
+        key = getpass.getpass("Paste your AgentGuard agent key (hidden): ").strip()
+    if not key:
+        raise ValueError("Set AGENTGUARD_AGENT_KEY in the agent process")
+    return key
 
 
 class Blocked(RuntimeError):
@@ -17,12 +30,12 @@ class Blocked(RuntimeError):
 
 class AgentGuard:
     def __init__(self, url=None, key=None, run_id=None):
-        self.endpoint = urlsplit(url or os.environ["AGENTGUARD_URL"])
+        self.endpoint = urlsplit(url or os.getenv("AGENTGUARD_URL") or DEFAULT_URL or "")
         ep = self.endpoint
         if (ep.username is not None or not ep.hostname or ep.path not in ("", "/") or ep.query or ep.fragment
                 or not (ep.scheme == "https" or (ep.scheme=="http" and ep.hostname in ("localhost","127.0.0.1","::1")))):
             raise ValueError("Set AGENTGUARD_URL to the HTTPS origin or a loopback origin")
-        self._key = key or os.environ["AGENTGUARD_AGENT_KEY"]
+        self._key = key or _agent_key()
         if not re.fullmatch(r"ag_live_[A-Za-z0-9_-]{43}",self._key):
             raise ValueError("Invalid AGENTGUARD_AGENT_KEY")
         self.run_id = run_id or secrets.token_hex(12)
@@ -159,5 +172,111 @@ def _record(value):
                 for k,v in value.items()))
 
 
+def _present(value):
+    if isinstance(value, str):
+        return bool(value.strip())
+    if isinstance(value, (list, tuple, dict, bytes)):
+        return bool(value)
+    return value is not None
+
+
+def _complete(provider, result):
+    """Minimal local checks. Supply validate for domain-specific requirements."""
+    if provider == "OpenAI Agents":
+        return _present(result.final_output)
+    if provider == "CrewAI":
+        return _present(result.raw) or _present(getattr(result, "json_dict", None)) or getattr(result, "pydantic", None) is not None
+    if provider == "OpenAI Responses":
+        return result.status == "completed" and _present(result.output)
+    if provider == "OpenAI Chat":
+        return bool(result.choices) and all(
+            c.finish_reason in ("stop", "tool_calls", "function_call") and
+            (_present(c.message.content) or c.message.tool_calls or c.message.function_call)
+            for c in result.choices)
+    if provider == "LangGraph" and isinstance(result, dict):
+        if result.get("__interrupt__") or result.get("error"):
+            return False
+        if "output" in result:
+            return _present(result["output"])
+        if "messages" in result:
+            return _present(result["messages"])
+    return _present(result)
+
+
+class _Monitor:
+    """Delegate public calls without mutating a framework instance or its class."""
+
+    def __init__(self, target, methods, config):
+        self._target = target
+        self._methods = methods
+        self._config = config
+
+    def __getattr__(self, name):
+        target = getattr(self._target, name)
+        if name not in self._methods:
+            if name in ("stream", "astream", "run_streamed", "stream_events",
+                        "astream_events", "with_streaming_response", "with_raw_response",
+                        "batch", "abatch", "kickoff_for_each", "kickoff_for_each_async"):
+                raise ValueError("Use one non-streaming call per monitored run")
+            return target
+        provider = self._methods[name]
+        if isinstance(provider, dict):
+            return _Monitor(target, provider, self._config)
+
+        url, key, validate, retry_safe, timeout = self._config
+        label = provider + " / " + name
+
+        def check(result):
+            return _complete(provider, result) if validate is None else validate(result)
+
+        def guard(kwargs):
+            if (kwargs.get("stream") or (provider == "CrewAI" and getattr(self._target, "stream", False))
+                    or (provider == "OpenAI Responses" and kwargs.get("background"))):
+                raise ValueError("Use a non-streaming foreground call to verify the final result")
+            return AgentGuard(url=url, key=key)
+
+        options = dict(validate=check, retry_safe=retry_safe, timeout=timeout)
+        if inspect.iscoroutinefunction(inspect.unwrap(target)):
+            async def run_async(*args, **kwargs):
+                client = guard(kwargs)
+                return await client.astep(label, lambda _: target(*args, **kwargs), **options)
+            return run_async
+
+        def run(*args, **kwargs):
+            client = guard(kwargs)
+            return client.step(label, lambda _: target(*args, **kwargs), **options)
+        return run
+
+
+def monitor(agent, *, validate=None, retry_safe=False, timeout=600, url=None, key=None):
+    """Wrap an OpenAI Runner/client, compiled LangGraph or CrewAI crew.
+
+    Only the named entry points are guarded. One call creates one run. Only
+    opt into retries for a repeatable operation including all nested tools.
+    validate(result) is synchronous and runs locally on the native result.
+    """
+    if isinstance(agent, _Monitor):
+        raise ValueError("Agent is already monitored")
+    if validate is not None and (not callable(validate) or inspect.iscoroutinefunction(validate)):
+        raise ValueError("validate must be a synchronous callable")
+    if type(retry_safe) is not bool or type(timeout) is not int or not 1 <= timeout <= 3600:
+        raise ValueError("Use a boolean retry_safe and a timeout from 1 to 3600 seconds")
+    if callable(getattr(agent, "kickoff", None)):
+        methods = dict.fromkeys(("kickoff", "kickoff_async", "akickoff"), "CrewAI")
+    elif callable(getattr(agent, "invoke", None)):
+        methods = dict.fromkeys(("invoke", "ainvoke"), "LangGraph")
+    elif callable(getattr(agent, "run_sync", None)) and callable(getattr(agent, "run", None)):
+        methods = dict.fromkeys(("run", "run_sync"), "OpenAI Agents")
+    elif hasattr(agent, "responses") and hasattr(agent, "chat"):
+        methods = {"responses": {"create": "OpenAI Responses"},
+                   "chat": {"completions": {"create": "OpenAI Chat"}}}
+    else:
+        raise TypeError("Expected OpenAI Runner, OpenAI client, compiled LangGraph or CrewAI crew")
+    url = url or os.getenv("AGENTGUARD_URL") or DEFAULT_URL
+    key = key or _agent_key()
+    AgentGuard(url=url, key=key)  # Check configuration before the first call.
+    return _Monitor(agent, methods, (url, key, validate, retry_safe, timeout))
+
+
 if __name__=="__main__":
-    print(AgentGuard().heartbeat())
+    print("AgentGuard connection:", AgentGuard().heartbeat()["state"])

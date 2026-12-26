@@ -55,6 +55,37 @@
 .connect-dialog pre,.connect-dialog .api-host{padding:13px;background:#08090c;border-radius:8px;overflow-wrap:anywhere;white-space:pre-wrap}
 .studio .token-box{background:var(--wash);padding:16px;border-radius:13px;border:1px solid var(--glow)}
 .studio .token-box input{font:13px Plex,monospace}
+.studio .kit-grid{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:20px 0}
+.studio .kit-grid button{display:flex;align-items:center;justify-content:flex-start;text-align:left;gap:12px;background:#17191f;border:1px solid #ffffff18;padding:15px 12px;border-radius:13px;transition:background .2s,border-color .2s}
+.studio .kit-grid~details,.studio .connection-guide details{margin-top:16px}
+.studio .connect-dialog .primary{justify-content:center}
+.studio .kit-grid button:last-child{grid-column:1/-1}
+.studio .kit-grid button:hover{border-color:#9ae0c370}
+.studio .kit-grid [aria-pressed=true]{border-color:var(--ink);background:linear-gradient(115deg,#86ffd921,#86ffd905)}
+.studio .kit-grid svg:first-child{flex:none;width:24px;height:24px;color:#a1fbd4}
+.studio .kit-grid button:nth-child(2) svg:first-child{color:#b4adff}
+.studio .kit-grid button:nth-child(3) svg:first-child{color:#ffc198}
+.studio .kit-grid button:nth-child(4) svg:first-child{color:#ff95af}
+.studio .kit-grid svg:last-child{margin-left:auto;color:var(--ink)}
+.studio .kit-grid small{display:block;font:13px InterTight;color:#b4bbc9;margin-top:3px}
+.studio .kit-file,.kit-status,.kit-status span,.kit-code{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.studio .kit-file{border-radius:10px;color:var(--ink);padding:10px 13px;background:var(--wash);font:14px Plex,monospace;margin-top:12px}
+.studio .kit-status,.studio .kit-code{justify-content:space-between;margin:14px 0}
+.studio .kit-status select{width:auto;font-size:15px;padding:9px 11px}
+.kit-status span{font:12px Plex,monospace;color:#ffce91}
+.kit-status .verified{color:var(--ink)}
+.studio .kit-code{background:#08090c;border-radius:11px;padding:12px}
+.studio .kit-code pre{margin:0;padding:0;line-height:1.7;font-size:13px;white-space:pre-wrap}
+.studio .connection-guide{animation:glide .25s}
+.studio .connection-guide p{overflow-wrap:anywhere}
+.studio .token-box .row input{flex:1;min-width:64px}
+@media(max-width:510px){
+ .studio .connect-dialog{padding:17px}
+ .studio .kit-grid{grid-template-columns:1fr}
+ .studio .kit-grid button{padding:10px 12px}
+ .studio .kit-grid button span{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+ .studio .kit-grid small{margin:0}
+}
 @media(max-width:1020px){
  .toolbar{gap:10px}
  .nav-end{gap:11px}
