@@ -13,9 +13,10 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, model_validator
 
-Provider = Literal["router", "openai", "langgraph", "crewai", "n8n", "chat", "webhook", "local"]
+Provider = Literal["router", "openai", "langgraph", "crewai", "n8n", "chat", "webhook", "local","executions"]
 NAMES = {"router":"Ticket router", "openai":"OpenAI", "langgraph":"LangGraph",
-         "crewai":"CrewAI", "n8n":"n8n", "chat":"Chat API", "webhook":"Webhook", "local":"Workspace model"}
+         "crewai":"CrewAI", "n8n":"n8n", "chat":"Chat API", "webhook":"Webhook", "local":"Workspace model",
+         "executions":"n8n workflow"}
 FIELD = r"^[a-zA-Z_][a-zA-Z0-9_-]{0,62}$"
 LOCAL = os.getenv("AGENTGUARD_MODEL_ORIGIN", "").rstrip("/")
 LOCAL_MODEL = os.getenv("AGENTGUARD_MODEL_NAME", "qwen2.5:0.5b")
@@ -57,11 +58,13 @@ def validate_config(provider, spec):
         raise Problem("This server has no workspace model.")
     if provider in ("openai","langgraph","chat") and not spec.model:
         raise Problem("Enter a model, prompt or assistant ID.")
-    if provider in ("openai","crewai") and not spec.token.get_secret_value():
+    if provider in ("openai","crewai","executions") and not spec.token.get_secret_value():
         raise Problem("Enter the provider credential.")
+    if provider=="executions" and not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}",spec.model):
+        raise Problem("Enter the n8n workflow ID")
     if provider not in ("openai","router","local"):
         address=parse_url(spec.endpoint)
-        if provider in ("crewai","langgraph") and address.query:
+        if provider in ("crewai","langgraph","executions") and address.query:
             raise Problem("Paste the deployment base URL without query parameters.")
 
 

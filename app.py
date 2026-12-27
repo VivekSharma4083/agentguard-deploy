@@ -1,4 +1,6 @@
+import asyncio
 import json
+import monitoring
 import jwt
 from imports_api import routes
 import live_api
@@ -64,6 +66,7 @@ DB_TIME = Histogram("guard_db_transaction_seconds","Database work including comm
 @asynccontextmanager
 async def lifespan(application):
     backup_stop = None
+    workers=[]
     try:
         if DSN:
             # Keep dashboard reads available when durable commits queue on disk.
@@ -85,8 +88,14 @@ async def lifespan(application):
         if ORIGIN and os.getenv("ARCHIVE_RECIPIENT"):
             import cloud_backup
             backup_stop = cloud_backup.start(DSN, CACHE)
+        if application.state.monitoring:
+            workers=[asyncio.create_task(application.state.monitor_worker()) for _ in range(2)]
         yield
     finally:
+        for task in workers:
+            task.cancel()
+        if workers:
+            await asyncio.gather(*workers,return_exceptions=True)
         if backup_stop:
             backup_stop.set()
         for pool in POOLS.values():
@@ -137,8 +146,11 @@ def authorize(request: Request, auth: HTTPBasicCredentials | None = Depends(HTTP
     if request.scope.get("endpoint") is app.state.ingest:
         live_api.credential(request)
         return
-    if request.headers.get("authorization","").lower().startswith("bearer ag_live_"):
-        raise HTTPException(403,"Agent keys can only submit events")
+    if request.scope.get("endpoint") is app.state.relay:
+        monitoring.relay_key(request)
+        return
+    if request.headers.get("authorization","").lower().startswith(("bearer ag_live_","bearer ag_run_")):
+        raise HTTPException(403,"Agent credentials cannot manage a workspace")
     if ORIGIN:
         identity = account_auth(request,identity,write)
         if not identity:

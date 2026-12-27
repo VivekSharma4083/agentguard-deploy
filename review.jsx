@@ -90,7 +90,7 @@ export function Welcome({connect,quickTest,sample,busy}){
    <div className="card plug-card">
     <div className="mini-head"><Plug/> Integrations</div>
     <h3>Connect your agent</h3>
-    <p>Test OpenAI, LangGraph, CrewAI, n8n or your own HTTPS agent. No code or downloads required.</p>
+    <p>Monitor OpenAI, LangGraph, CrewAI, n8n or your own HTTPS agent, even when this tab is closed.</p>
     <div className="wire" aria-hidden="true">
      <svg viewBox="0 0 480 132" preserveAspectRatio="none">
       <defs><linearGradient id="wireGradient"><stop stopColor="#9e99ff"/><stop offset=".51" stopColor="#acffdf"/><stop offset="1" stopColor="#69bbff"/></linearGradient></defs>
@@ -98,7 +98,7 @@ export function Welcome({connect,quickTest,sample,busy}){
      </svg>
      <div><ShieldCheck/></div>
     </div>
-    <ol>{['Choose a provider or webhook.','Write a test message and choose a pass rule.','Run the test and follow each attempt live.'].map(t=><li key={t}>{t}</li>)}</ol>
+    <ol>{['Choose your agent or watch an n8n workflow.','Set a rule and allow only safe retries.','Route requests or schedule ongoing checks.'].map(t=><li key={t}>{t}</li>)}</ol>
     <button className="primary" disabled={busy} onClick={connect}><Plug/>Connect agent<ArrowUpRight/></button>
    </div>
  </div>

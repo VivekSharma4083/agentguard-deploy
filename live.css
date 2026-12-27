@@ -55,6 +55,21 @@
 .connect-dialog pre,.connect-dialog .api-host{padding:13px;background:#08090c;border-radius:8px;overflow-wrap:anywhere;white-space:pre-wrap}
 .studio .token-box{background:var(--wash);padding:16px;border-radius:13px;border:1px solid var(--glow)}
 .studio .token-box input{font:13px Plex,monospace}
+.studio .guard-enable,.studio .guard-card{display:grid;gap:12px;padding:15px;border:1px solid #ffffff21;background:#17191f;border-radius:14px}
+.studio .guard-enable.active,.studio .guard-card{background:linear-gradient(110deg,#6bfdc916,#80baff0c);border-color:#7fffd52c}
+.studio .guard-enable label:first-child,.studio .guard-card span{display:flex;align-items:center;gap:10px;color:var(--ink)}
+.guard-enable input[type=checkbox]{accent-color:#a1ffda;width:18px;height:18px}
+.studio .guard-card small{display:block;color:#d2d6de;font:13px InterTight;line-height:1.35}
+.studio .guard-card{margin:12px 0;gap:8px}
+.studio .guard-card button{margin:4px 0 0;justify-content:center}
+.studio .guard-manager{display:flex;flex-direction:column;gap:15px}
+.studio .guard-manager>button{align-self:flex-start}
+.studio .relay-url{display:flex;gap:9px;align-items:center;background:#0a0b10;padding:12px;border-radius:11px;margin:12px 0;flex-wrap:wrap}
+.studio .relay-url code{flex:1 1 170px;overflow-wrap:anywhere;line-height:1.6}
+.studio .no-code .test-banner{margin-bottom:12px}
+.studio .no-code .token-box p{margin:7px 0 11px}
+.studio .no-code .token-box+details,.studio .no-code details+button.primary{margin-top:16px}
+.studio .beacon:is(.scheduled,.watching,.relay){color:var(--ink);background:var(--wash)}
 .studio .connect-dialog:has(.no-code){max-width:min(625px,95vw);max-height:91svh}
 .no-code form,.test-result,.ticket-demo,.direct-intro{display:flex;flex-direction:column;gap:16px}
 .studio .no-code form label+label,.studio .no-code .primary,.studio .no-code p,.studio .ticket-demo p{margin:0}

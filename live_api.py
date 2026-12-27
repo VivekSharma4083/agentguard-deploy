@@ -3,6 +3,7 @@ import asyncio
 import hashlib
 from threading import BoundedSemaphore
 import direct
+import monitoring
 import json
 import os
 import re
@@ -236,7 +237,9 @@ def install(app, connection, postgres, throttle, accounts=False):
                 values.append(val)
         where=" WHERE "+" AND ".join(filters) if filters else ""
         with session(read=True) as db:
-            agents=sql(db,"SELECT "+AGENTS+" FROM live_agents"+scope+" ORDER BY created DESC",*params).fetchall()
+            rows_with_credentials=sql(db,"SELECT "+AGENTS+",digest FROM live_agents"+scope+
+                                      " ORDER BY created DESC",*params).fetchall()
+            agents=[(*row[:-1],monitoring.summary(row[-1])) for row in rows_with_credentials]
             # Inserts are serialized per agent, so a cursor never skips a
             # concurrent insert that committed out of order for another agent.
             suffix,cursor="",()
@@ -253,9 +256,9 @@ def install(app, connection, postgres, throttle, accounts=False):
                         " ORDER BY deadline DESC LIMIT 40",*values,now_ms()).fetchall()
         events=list(map(event_dict,rows[:limit]))
         version=digest(json.dumps(agents,separators=(",",":")))
-        return dict(now=now_ms(),revision=version,local_model=bool(direct.LOCAL),
+        return dict(now=now_ms(),revision=version,local_model=bool(direct.LOCAL),monitoring=app.state.monitoring,
                     agents=None if version==revision else [
-                        dict(zip(AGENTS.split(","),a),provider=provider_for(a[0])) for a in agents],
+                        dict(zip(AGENTS.split(","),a),provider=provider_for(a[0]),monitor=a[-1]) for a in agents],
                     events=events,more=len(rows)>limit,
                     stalled=[dict(zip(("agent","run_key","label","deadline"),r)) for r in stalled])
 
@@ -263,17 +266,21 @@ def install(app, connection, postgres, throttle, accounts=False):
     def ingest(request:Request,event:Event):
         return record(event,token=credential(request))
 
-    def record(event,*,token=None,owned_agent=None,workspace=None,no_repeat=False):
+    def record(event,*,token=None,owned_agent=None,workspace=None,no_repeat=False,generation=None):
         with tracer.start_as_current_span("live.step") as span, session() as db:
             if owned_agent is None:
                 row=sql(db,"SELECT id,state,retries FROM live_agents WHERE digest=?"+lock,token).fetchone()
             else:
                 scope,params=(" AND workspace=?",(workspace,)) if accounts else ("",())
-                row=sql(db,"SELECT id,state,retries FROM live_agents WHERE id=?"+scope+lock,
+                row=sql(db,"SELECT id,state,retries,digest FROM live_agents WHERE id=?"+scope+lock,
                         owned_agent,*params).fetchone()
             if not row or row[1]=="revoked":
                 raise HTTPException(401,"Invalid or revoked agent key")
-            agent,state,retries=row
+            if generation:
+                match=monitoring.PREFIX.match(row[3] or "")
+                if not match or match[2]!=generation:
+                    raise HTTPException(409,"Monitor settings changed")
+            agent,state,retries=row[:3]
             throttle("agent",agent,600)
             now=now_ms()
             sql(db,"UPDATE live_agents SET seen=? WHERE id=?",now,agent)
@@ -346,13 +353,45 @@ def install(app, connection, postgres, throttle, accounts=False):
 
     running=BoundedSemaphore(6)
 
+    async def execute(monitor,run,source,spec,predict=None,step="monitor"):
+        """All external calls use the dashboard's transactional approval and retry policy."""
+        async def send(event,**options):
+            return await asyncio.to_thread(record,event,owned_agent=monitor.agent,
+                  workspace=monitor.workspace,generation=monitor.generation,**options)
+        if not running.acquire(blocking=False):
+            raise HTTPException(429,"All execution slots are busy")
+        try:
+            feedback=""
+            for attempt in range(1,4):
+                ids=dict(run=run,step=step,attempt=attempt)
+                label=source+" / "+direct.NAMES[monitor.provider]+" / "+spec.rule
+                start=await send(Start(**ids,kind="start",label=label,check="validator",
+                                       timeout=55,retry_safe=spec.repeatable))
+                if start["action"]!="execute":
+                    raise HTTPException(409,"Run stopped or already handled")
+                if predict is None:
+                    output,feedback,error=await direct.predict(monitor.provider,spec,attempt,feedback)
+                else:
+                    output,feedback,error=await predict(attempt)
+                result=await send(Finish(**ids,kind="finish",error=error or None,valid=not feedback),
+                                  no_repeat=bool(error) or (predict is not None and attempt>=2))
+                if result["action"]!="retry":
+                    return dict(**ids,phase=result["phase"],reason=result["reason"],
+                                output=output if result["action"]=="accept" else None)
+                await asyncio.sleep(1.2*attempt)
+            raise HTTPException(409,"Retry ceiling reached")
+        finally:
+            running.release()
+
+    monitoring.install(app,session,sql,lock,accounts,throttle,Key,execute)
+
     @app.post("/live/agents/{agent}/test")
     def launch(request:Request,agent:Key,spec:direct.TestSpec):
         workspace=request.state.workspace if accounts else None
         with session(read=True) as db:
             owned(db,request,agent)
         provider=provider_for(agent)
-        if provider not in direct.NAMES:
+        if provider not in direct.NAMES or provider=="executions":
             raise HTTPException(409,"Select a dashboard connection")
         try:
             direct.validate_config(provider,spec)

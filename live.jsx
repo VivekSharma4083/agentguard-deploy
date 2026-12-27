@@ -3,6 +3,7 @@ import React,{useEffect,useState,useRef} from 'react'
 import {Activity,ArrowUpRight,Radio,Copy,X,Plus,Check,Pause,Play,KeyRound,ShieldCheck,Download,ChevronRight,TriangleAlert,Clock3,Plug,RotateCw,Server,Search,FlaskConical,GitBranch,RefreshCw} from 'lucide-react'
 import {Welcome,Sandbox,Trace,Lab} from './review'
 import {Direct} from './direct'
+import {MonitorCard,ManageMonitor} from './monitor'
 import {Orbit,Workflow,CodeXml,Users} from 'lucide-react'
 import {configurePython,n8nWorkflow} from './integration.mjs'
 
@@ -42,6 +43,7 @@ function CopyButton({value,label='Copy'}){
 }
 function agentState(a,now){
  if(a.state!=='enabled')return a.state
+ if(a.monitor)return a.provider==='executions'?'watching':a.monitor.minutes?'scheduled':'relay'
  if(!a.seen)return 'waiting'
  if(a.provider)return 'tested'
  return now-a.seen<=45000?'online':'idle'
@@ -189,7 +191,7 @@ function ManualSetup(){
 function ConnectionDialog({action,call,close,busy,failure,agent,provider,selectProvider}){
  const [custom,edit]=useState(null),[retries,policy]=useState(1)
  const name=custom??(providers[provider][0]+(provider===3?' workflow':' agent'))
- const warning=action==='revoke'&&agent?.provider?'This disables future dashboard tests and clears the connection details from this view. Past events remain available.':
+ const warning=action==='revoke'&&agent?.provider?'This stops monitoring, invalidates relay access and removes saved settings. Past events remain available.':
   action==='revoke'?'This permanently disables the key. Future calls will be denied. Past events will remain available.':
   action==='rotate'?'The previous key stops working immediately. Update your process before running more steps.':
   'New steps will be denied. In-flight calls cannot be cancelled and their outputs will be blocked if they finish while paused.'
@@ -293,6 +295,7 @@ function useFeed(id,run,before,stamp,select){
 export function LiveAgents({api,intent}){
  const connections=useRef(new Map())
  const [testing,test]=useState(null),[automatic,auto]=useState(false)
+ const [replacing,replace]=useState(false)
  const [provider,selectProvider]=useState(0)
  const [id,select]=useState(''),[run,focus]=useState(''),[filter,change]=useState('all')
  const [modal,dialog]=useState(''),[secret,store]=useState(''),[busy,lock]=useState(false),[error,fail]=useState('')
@@ -316,7 +319,7 @@ export function LiveAgents({api,intent}){
    requestAnimationFrame(()=>document.querySelector('.live-feed')?.scrollIntoView({block:'start',behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'instant':'smooth'}))
  }
  function reviewPolicy(limit){propose(limit);dialog('policy')}
- function direct(agent=null,quick=false){test(agent);auto(quick);fail('');dialog('direct')}
+ function direct(agent=null,quick=false,settings=false){test(agent);auto(quick);replace(settings);fail('');dialog('direct')}
  function connect(){direct()}
  function quickTest(){direct(agents.find(a=>a.provider==='router'&&a.state==='enabled'&&a.retries>0),true)}
  function advanced(){selectProvider(0);fail('');dialog('new')}
@@ -414,7 +417,8 @@ export function LiveAgents({api,intent}){
         </button>
       )}</div>
       {registered&&<div className="connection-actions">
-        {current.provider&&<button className="primary" disabled={busy||current.state!=='enabled'} onClick={()=>direct(current)}><Play/>Test this agent</button>}
+        {current.monitor&&<MonitorCard agent={current} open={()=>dialog('monitor')}/>}
+        {current.provider&&(!current.monitor||current.provider!=='executions')&&<button className="primary" disabled={busy||current.state!=='enabled'} onClick={()=>direct(current)}><Play/>{current.provider==='executions'?'Set up monitoring':'Test this agent'}</button>}
         <Policy value={current.retries} disabled={busy||!!offline} change={reviewPolicy}/>
         <p>Only safe steps can retry. <button className="lab-link" onClick={()=>switchView('Retry lab')}>Compare limits</button></p>
         <div className="actions">
@@ -461,8 +465,9 @@ export function LiveAgents({api,intent}){
     </section>
   </div>
   </>}
-  {modal&&<Dialog close={close} title={{direct:automatic?'Live recovery test':testing?'Test agent':'Connect agent',new:'SDK setup',setup:'Agent setup',pause:'Pause agent',rotate:'Rotate key',revoke:current?.provider?'Disconnect agent':'Revoke key',sample:'Browser test',policy:'Change retry limit'}[modal]}>
-    {modal==='direct'?<Direct api={api} advanced={advanced} existing={testing} auto={automatic} local={data?.local_model}
+  {modal&&<Dialog close={close} title={{monitor:'Manage monitoring',direct:automatic?'Live recovery test':replacing?'Replace settings':testing?'Test agent':'Connect agent',new:'SDK setup',setup:'Agent setup',pause:'Pause agent',rotate:'Rotate key',revoke:current?.provider?'Disconnect agent':'Revoke key',sample:'Browser test',policy:'Change retry limit'}[modal]}>
+    {modal==='monitor'?(current?.monitor?<ManageMonitor {...{api,lock,busy,close}} agent={current} refresh={()=>refresh(n=>n+1)} clear={()=>connections.current.delete(id)} replace={()=>direct(current,false,true)}/>:<p>Monitoring has stopped.</p>):
+    modal==='direct'?<Direct api={api} advanced={advanced} existing={testing} auto={automatic} local={data?.local_model} close={close} monitoring={data?.monitoring} replace={replacing}
       cache={connections} lock={lock} select={switchTo} refresh={()=>refresh(n=>n+1)}
       review={key=>{close();review(key)}}/>:
     modal==='setup'?<Setup {...{secret,close,provider,offline}} agent={current} selectProvider={i=>remember(id,i)}/>:modal==='sample'?<Sandbox {...{trial,busy,progress}}/>:
